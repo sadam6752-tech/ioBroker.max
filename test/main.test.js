@@ -541,7 +541,7 @@ describe('main.js', () => {
 
         it('answers an unknown command', async () => {
             await adapter.onMessage(msg('x', 'foo'));
-            assert.deepEqual(adapter.replies[0].message, { error: 'Unknown command: foo' });
+            assert.deepEqual(adapter.replies[0].message, { error: 'Unknown command: foo', reason: 'NOT_SUPPORTED' });
         });
 
         it('reports a bot that is not running', async () => {
@@ -554,6 +554,247 @@ describe('main.js', () => {
             await adapter.onMessage({ command: 'send', message: 'Hello', from: 'x' });
             assert.deepEqual(manager.broadcasts, ['Hello']);
             assert.equal(adapter.replies.length, 0);
+        });
+    });
+
+    describe('shared message commands (catalog of ioBroker.assistant)', () => {
+        let adapter;
+        let manager;
+
+        beforeEach(() => {
+            adapter = createAdapter({ sendToAllUsers: false });
+            manager = createManagerMock();
+            manager.sendMessage = async function (userId, text, attachments = [], options = {}) {
+                this.sent.push(attachments.length ? { userId, text, attachments } : { userId, text });
+                this.options.push(options);
+                return 'mid.5';
+            };
+            manager.textAsks = [];
+            manager.textResult = { text: 'Kitchen', userId: 2, chatId: 0, name: 'Anna', messageId: 'mid.6' };
+            manager.askText = async function (target, text, options) {
+                this.textAsks.push({ target, text, options });
+                return this.textResult;
+            };
+            adapter.botManager = manager;
+            adapter.channels = [
+                { id: 'max.0.users.1', value: { common: { name: 'Alex' } } },
+                { id: 'max.0.users.2', value: { common: { name: 'Anna Schmidt' } } },
+                { id: 'max.0.users.3', value: { common: { name: 'Annabelle' } } },
+                { id: 'max.0.chats.-100', value: { common: { name: 'Family' } } },
+                { id: 'max.0.chats.-100.send', value: { common: { name: 'not a channel of the folder' } } },
+            ];
+            adapter.getObjectViewAsync = async function (design, type, { startkey }) {
+                return { rows: this.channels.filter(r => r.id.startsWith(startkey)) };
+            };
+            adapter.files = { 'echarts.0/chart.png': { file: Buffer.from('png'), mimeType: 'image/png' } };
+            adapter.readFileAsync = async function (id, file) {
+                const found = this.files[`${id}/${file}`];
+                if (!found) {
+                    throw new Error('Not exists');
+                }
+                return found;
+            };
+        });
+
+        /**
+         * @param {string} command - command
+         * @param {unknown} message - payload of sendTo
+         * @returns {Promise<object>} the answer
+         */
+        async function call(command, message) {
+            await adapter.onMessage({ command, message, from: 'system.adapter.assistant.0', callback: { id: 1 } });
+            assert.equal(adapter.replies.length, 1, 'answered exactly once');
+            return adapter.replies[0].message;
+        }
+
+        it('lists the recipients with id, name and kind', async () => {
+            const answer = await call('message.getRecipients', {});
+            assert.deepEqual(answer, {
+                recipients: [
+                    { id: '1', name: 'Alex', kind: 'user' },
+                    { id: '2', name: 'Anna Schmidt', kind: 'user' },
+                    { id: '3', name: 'Annabelle', kind: 'user' },
+                    { id: '-100', name: 'Family', kind: 'group' },
+                ],
+            });
+        });
+
+        it('lists only allowed users and marks the only allowed one as default', async () => {
+            adapter.config.allowedUsers = '2';
+            const { recipients } = await call('message.getRecipients', {});
+            assert.deepEqual(
+                recipients.map(r => [r.id, r.default === true]),
+                [
+                    ['2', true],
+                    ['-100', false],
+                ],
+            );
+        });
+
+        it('sends to a recipient by name, case-insensitive, and answers ok, sent and id', async () => {
+            const answer = await call('message.send', { text: 'Hi', recipient: 'alex' });
+            assert.deepEqual(manager.sent, [{ userId: '1', text: 'Hi' }]);
+            assert.deepEqual(answer, { ok: true, sent: 1, id: 'mid.5' });
+            assert.equal('error' in answer, false);
+        });
+
+        it('prefers an exact name over a partial one and finds a group chat', async () => {
+            adapter.channels.push({ id: 'max.0.users.4', value: { common: { name: 'Anna' } } });
+            await call('message.send', { text: 'Hi', recipient: 'ANNA' });
+            assert.deepEqual(manager.sent, [{ userId: '4', text: 'Hi' }]);
+            adapter.replies = [];
+            await call('message.send', { text: 'Dinner', recipient: 'family' });
+            assert.deepEqual(manager.chats, [{ chatId: '-100', text: 'Dinner' }]);
+        });
+
+        it('answers AMBIGUOUS and NOT_FOUND with candidates', async () => {
+            assert.deepEqual(await call('message.send', { text: 'Hi', recipient: 'ann' }), {
+                error: '"ann" fits several recipients',
+                reason: 'AMBIGUOUS',
+                candidates: ['Anna Schmidt', 'Annabelle'],
+            });
+            adapter.replies = [];
+            const notFound = await call('message.send', { text: 'Hi', recipient: 'Bob' });
+            assert.equal(notFound.reason, 'NOT_FOUND');
+            assert.deepEqual(notFound.candidates, ['Alex', 'Anna Schmidt', 'Annabelle', 'Family']);
+            assert.equal(manager.sent.length, 0);
+        });
+
+        it('asks for a recipient when there is no default, and sends to the default one', async () => {
+            const answer = await call('message.send', { text: 'Hi' });
+            assert.equal(answer.reason, 'AMBIGUOUS');
+            adapter.replies = [];
+            adapter.channels = [{ id: 'max.0.users.7', value: { common: { name: 'Solo' } } }];
+            await call('message.send', { text: 'Hi' });
+            assert.deepEqual(manager.sent, [{ userId: '7', text: 'Hi' }]);
+        });
+
+        it('takes a numeric id the bot has no objects for', async () => {
+            await call('message.send', { text: 'Hi', recipient: 42 });
+            assert.deepEqual(manager.sent, [{ userId: '42', text: 'Hi' }]);
+        });
+
+        it('sends the title bold above the text, and low priority without sound', async () => {
+            await call('message.send', { text: 'a<b', title: 'Door', recipient: '1', priority: 'low' });
+            assert.deepEqual(manager.sent, [{ userId: '1', text: '<b>Door</b>\na&lt;b' }]);
+            assert.deepEqual(manager.options[0], { format: 'html', notify: false });
+        });
+
+        it('sends files as data URL, base64 with contentType, iobfile:// and http(s) URL', async () => {
+            const answer = await call('message.send', {
+                text: 'Look',
+                recipient: '1',
+                file: `data:image/jpeg;base64,${Buffer.from('jpg').toString('base64')}`,
+                files: [
+                    { data: Buffer.from('%PDF').toString('base64'), contentType: 'application/pdf', fileName: 'r.pdf' },
+                    'iobfile://echarts.0/chart.png',
+                    'https://cam.local/clip.mp4',
+                ],
+            });
+            assert.equal(answer.ok, true);
+            const media = manager.prepared[0];
+            assert.deepEqual(
+                media.map(m => [m.type, m.fileName || m.source]),
+                [
+                    ['image', 'file1.jpg'],
+                    ['file', 'r.pdf'],
+                    ['image', 'chart.png'],
+                    ['video', 'https://cam.local/clip.mp4'],
+                ],
+            );
+            assert.equal(Buffer.from(await media[0].blob.arrayBuffer()).toString(), 'jpg');
+            assert.equal(Buffer.from(await media[2].blob.arrayBuffer()).toString(), 'png');
+            assert.equal(manager.sent[0].attachments.length, 4);
+        });
+
+        it('refuses a path on the host and an unreadable iobfile with BAD_REQUEST', async () => {
+            const path = await call('message.send', { text: 'x', recipient: '1', file: '/etc/passwd' });
+            assert.equal(path.reason, 'BAD_REQUEST');
+            adapter.replies = [];
+            const missing = await call('message.send', { text: 'x', recipient: '1', file: 'iobfile://echarts.0/no.png' });
+            assert.equal(missing.reason, 'BAD_REQUEST');
+            assert.equal(manager.sent.length, 0);
+        });
+
+        it('answers BAD_REQUEST without text and NOT_CONNECTED without a bot', async () => {
+            assert.equal((await call('message.send', { recipient: '1' })).reason, 'BAD_REQUEST');
+            adapter.replies = [];
+            adapter.botManager = null;
+            assert.deepEqual(await call('message.send', { text: 'Hi', recipient: '1' }), {
+                error: 'Bot not initialized',
+                reason: 'NOT_CONNECTED',
+            });
+        });
+
+        it('sends also without a callback', async () => {
+            await adapter.onMessage({ command: 'message.send', message: { text: 'Hi', recipient: '1' }, from: 'x' });
+            assert.deepEqual(manager.sent, [{ userId: '1', text: 'Hi' }]);
+            assert.equal(adapter.replies.length, 0);
+        });
+
+        it('asks with buttons and maps the answer to {answer, index, from, id}', async () => {
+            const answer = await call('message.ask', {
+                text: 'Open?',
+                answers: ['Yes', 'No'],
+                recipient: 'alex',
+                timeoutSec: 30,
+            });
+            assert.deepEqual(manager.asks[0].target, { userId: '1' });
+            assert.equal(manager.asks[0].options.timeout, 30);
+            assert.deepEqual(answer, { answer: 'Yes', index: 0, from: 'Alex', id: 'mid.9' });
+        });
+
+        it('asks without answers for a free text answer, and reports a timeout', async () => {
+            const answer = await call('message.ask', { text: 'Which room?', recipient: '2' });
+            assert.deepEqual(manager.textAsks[0].target, { userId: '2' });
+            assert.deepEqual(answer, { answer: 'Kitchen', from: 'Anna', id: 'mid.6' });
+            adapter.replies = [];
+            manager.textResult = { timeout: true, messageId: 'mid.6' };
+            assert.deepEqual(await call('message.ask', { text: 'Q?', recipient: '2' }), { timeout: true });
+        });
+
+        it('edits and deletes by id', async () => {
+            assert.deepEqual(await call('message.edit', { id: 'mid.5', text: 'new' }), { ok: true, id: 'mid.5' });
+            assert.deepEqual(manager.edits[0], {
+                messageId: 'mid.5',
+                text: 'new',
+                keyboard: undefined,
+                options: { format: undefined },
+            });
+            adapter.replies = [];
+            assert.deepEqual(await call('message.delete', { id: 'mid.5', recipient: 'Alex' }), {
+                ok: true,
+                id: 'mid.5',
+            });
+            assert.deepEqual(manager.deletes, ['mid.5']);
+            adapter.replies = [];
+            assert.equal((await call('message.edit', { id: 'mid.5' })).reason, 'BAD_REQUEST');
+            adapter.replies = [];
+            assert.equal((await call('message.delete', {})).reason, 'BAD_REQUEST');
+        });
+
+        it('keeps the answers of the old commands', async () => {
+            await call('send', { userId: 1, text: 'Hi' });
+            assert.deepEqual(adapter.replies[0].message, { result: 'sent', messageId: 'mid.5' });
+            adapter.replies = [];
+            assert.deepEqual(await call('editMessage', { messageId: 'm', text: 'x' }), {
+                result: 'edited',
+                messageId: 'm',
+            });
+            adapter.replies = [];
+            assert.deepEqual(await call('deleteMessage', { messageId: 'm' }), { result: 'deleted', messageId: 'm' });
+            adapter.replies = [];
+            assert.deepEqual(await call('ask', { userId: 5, text: 'Q', answers: ['Yes'] }), manager.askResult);
+        });
+
+        it('answers every standard command of the help list', async () => {
+            const { COMMANDS } = require('../lib/help');
+            for (const { command } of COMMANDS.filter(c => c.standard)) {
+                adapter.replies = [];
+                const answer = await call(command, {});
+                assert.ok(answer && typeof answer === 'object', command);
+                assert.notEqual(answer.reason, 'NOT_SUPPORTED', command);
+            }
         });
     });
 

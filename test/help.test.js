@@ -25,10 +25,35 @@ describe('help', () => {
         assert.deepEqual([...names].sort(), [...new Set(commandsOfMain())].sort());
     });
 
-    it('marks only help as read-only', () => {
+    it('marks only help and message.getRecipients as read-only', () => {
         for (const { command, write } of COMMANDS) {
-            assert.equal(write, command !== 'help', command);
+            assert.equal(write, !['help', 'message.getRecipients'].includes(command), command);
         }
+    });
+
+    it('marks the shared commands of the catalog with their standard', () => {
+        const standard = COMMANDS.filter(c => c.standard).map(c => [c.command, c.standard]);
+        assert.deepEqual(standard, [
+            ['message.send', 'message.send'],
+            ['message.ask', 'message.ask'],
+            ['message.edit', 'message.edit'],
+            ['message.delete', 'message.delete'],
+            ['message.getRecipients', 'message.getRecipients'],
+        ]);
+        for (const { standard: name } of COMMANDS.filter(c => c.standard)) {
+            assert.match(name, /^message\.[a-z][A-Za-z]+$/);
+        }
+    });
+
+    it('handles every standard command in onMessage', () => {
+        const handled = new Set(commandsOfMain());
+        for (const { command } of COMMANDS.filter(c => c.standard)) {
+            assert.ok(handled.has(command), command);
+        }
+    });
+
+    it('says that sending to people needs the explicit request of the user', () => {
+        assert.match(HELP, /message\.send and message\.ask to other people need the user's explicit request/);
     });
 
     it('names every command for an agent', () => {

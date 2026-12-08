@@ -12,7 +12,8 @@ const { normalizeSecrets, migrateToken } = require('./lib/secrets');
 const { describeError } = require('./lib/max-fetch');
 const { collectMedia } = require('./lib/media');
 const { buildKeyboard } = require('./lib/keyboard');
-const { messageFormat } = require('./lib/format');
+const { messageFormat, escapeHtml } = require('./lib/format');
+const { fail, nameOf, findRecipient, mediaTypeOf, parseFiles, isSilent } = require('./lib/standard');
 const { notificationText } = require('./lib/notification');
 const { HELP, COMMANDS } = require('./lib/help');
 
@@ -523,8 +524,29 @@ class MaxAdapter extends utils.Adapter {
             reply(await this._sendNotification(obj.message, obj.from));
             return;
         }
+        // shared commands of the catalog HELP.md of ioBroker.assistant (family message), see lib/standard.js
+        if (obj.command === 'message.send') {
+            reply(await this._standardSend(obj.message));
+            return;
+        }
+        if (obj.command === 'message.ask') {
+            reply(await this._standardAsk(obj.message));
+            return;
+        }
+        if (obj.command === 'message.edit') {
+            reply(await this._standardEdit(obj.message));
+            return;
+        }
+        if (obj.command === 'message.delete') {
+            reply(await this._standardDelete(obj.message));
+            return;
+        }
+        if (obj.command === 'message.getRecipients') {
+            reply({ recipients: await this._recipients() });
+            return;
+        }
         if (obj.command !== 'send') {
-            reply({ error: `Unknown command: ${obj.command}` });
+            reply({ error: `Unknown command: ${obj.command}`, reason: 'NOT_SUPPORTED' });
             return;
         }
 
@@ -700,6 +722,301 @@ class MaxAdapter extends utils.Adapter {
         } catch (e) {
             this.log.error(`Cannot send the notification: ${describeError(e)}`);
             return { sent: false };
+        }
+    }
+
+    /**
+     * Recipients for message.getRecipients: the known users (only the allowed ones when "Allowed User IDs" is set)
+     * and the group chats of the bot. The default recipient is the only allowed user, or the only recipient.
+     *
+     * @returns {Promise<{ id: string, name: string, kind: 'user' | 'group', default?: true }[]>} recipients
+     */
+    async _recipients() {
+        const list = [];
+        const allowed = String(this.config.allowedUsers || '')
+            .split(',')
+            .map(s => s.trim())
+            .filter(s => s !== '');
+        for (const [folder, kind] of [
+            ['users', 'user'],
+            ['chats', 'group'],
+        ]) {
+            const prefix = `${this.namespace}.${folder}.`;
+            let rows = [];
+            try {
+                const view = await this.getObjectViewAsync('system', 'channel', {
+                    startkey: prefix,
+                    endkey: `${prefix}香`,
+                });
+                rows = (view && Array.isArray(view.rows) && view.rows) || [];
+            } catch (e) {
+                this.log.debug(`Could not read the ${folder}: ${e.message}`);
+            }
+            for (const row of rows) {
+                const id = String(row.id || (row.value && row.value._id) || '').substring(prefix.length);
+                if (!/^-?\d+$/.test(id) || (kind === 'user' && allowed.length > 0 && !allowed.includes(id))) {
+                    continue;
+                }
+                const common = row.value && row.value.common;
+                list.push({ id, name: nameOf(common && common.name, id), kind });
+            }
+        }
+        // an allowed user who never wrote to the bot has no objects yet, but is a recipient of the settings
+        for (const id of allowed) {
+            if (/^\d+$/.test(id) && !list.some(r => r.id === id)) {
+                list.push({ id, name: id, kind: 'user' });
+            }
+        }
+        const users = list.filter(r => r.kind === 'user');
+        const fallback = allowed.length === 1 ? users.find(r => r.id === allowed[0]) : list.length === 1 && list[0];
+        if (fallback) {
+            fallback.default = true;
+        }
+        return list;
+    }
+
+    /**
+     * Recipient of a shared command: the given one (id or name), else the default recipient
+     *
+     * @param {unknown} recipient - recipient of the request
+     * @returns {Promise<{ target?: { userId?: string, chatId?: string }, name?: string, answer?: object }>} target or failure
+     */
+    async _standardTarget(recipient) {
+        const recipients = await this._recipients();
+        let found;
+        if (recipient === undefined || recipient === null || recipient === '') {
+            found = recipients.find(r => r.default);
+            if (!found) {
+                return {
+                    answer: fail(
+                        recipients.length > 0 ? 'AMBIGUOUS' : 'NOT_FOUND',
+                        recipients.length > 0
+                            ? 'No default recipient: give recipient'
+                            : 'No recipient known yet: the user has to write to the bot first',
+                        { candidates: recipients.map(r => r.name) },
+                    ),
+                };
+            }
+        } else {
+            const result = findRecipient(recipients, recipient);
+            if (result.answer) {
+                return { answer: result.answer };
+            }
+            found = result.recipient;
+        }
+        const target = found.id.startsWith('-') ? { chatId: found.id } : { userId: found.id };
+        return { target, name: found.name };
+    }
+
+    /**
+     * Load the files of a message.send request into attachments for prepareAttachments()
+     *
+     * @param {ReturnType<typeof parseFiles>} files - parsed files
+     * @returns {Promise<{ type: string, source: string, blob?: Blob, fileName?: string }[]>} media
+     */
+    async _standardMedia(files) {
+        const media = [];
+        for (const file of files) {
+            if (file.kind === 'url') {
+                const name = new URL(file.url).pathname;
+                media.push({ type: mediaTypeOf(undefined, name), source: file.url });
+                continue;
+            }
+            let buffer = file.kind === 'data' ? file.buffer : null;
+            let contentType = file.kind === 'data' ? file.contentType : undefined;
+            if (file.kind === 'iobfile') {
+                let result;
+                try {
+                    result = await this.readFileAsync(file.id, file.file);
+                } catch (e) {
+                    throw new Error(`Cannot read iobfile://${file.id}/${file.file}: ${e.message}`);
+                }
+                const content = result && result.file;
+                buffer = Buffer.isBuffer(content) ? content : Buffer.from(String(content ?? ''));
+                contentType = (result && result.mimeType) || undefined;
+            }
+            const blob = new Blob([buffer], contentType ? { type: contentType } : {});
+            media.push({
+                type: mediaTypeOf(contentType, file.fileName),
+                source: file.fileName,
+                blob,
+                fileName: file.fileName,
+            });
+        }
+        return media;
+    }
+
+    /**
+     * message.send `{text, recipient?, title?, file?, files?, priority?}` (+ `format`): answers
+     * `{ok: true, sent: 1, id}` or `{error, reason}`
+     *
+     * @param {unknown} data - request
+     * @returns {Promise<object>} answer of the catalog
+     */
+    async _standardSend(data) {
+        const obj = data && typeof data === 'object' && !Array.isArray(data) ? data : { text: data };
+        const text = obj.text === undefined || obj.text === null ? '' : String(obj.text).trim();
+        const title = obj.title === undefined || obj.title === null ? '' : String(obj.title).trim();
+        let files;
+        let format;
+        try {
+            files = parseFiles(obj);
+            format = messageFormat(obj);
+        } catch (e) {
+            return fail('BAD_REQUEST', e.message);
+        }
+        if (text === '' && title === '' && files.length === 0) {
+            return fail('BAD_REQUEST', 'message.send needs text or a file');
+        }
+        if (!this.botManager) {
+            return fail('NOT_CONNECTED', 'Bot not initialized');
+        }
+        const { target, answer } = await this._standardTarget(obj.recipient);
+        if (answer) {
+            return answer;
+        }
+        let body = text;
+        if (title !== '') {
+            if (format) {
+                body = text === '' ? title : `${title}\n${text}`;
+            } else {
+                format = 'html';
+                body = `<b>${escapeHtml(title)}</b>${text === '' ? '' : `\n${escapeHtml(text)}`}`;
+            }
+        }
+        const options = {};
+        if (format) {
+            options.format = format;
+        }
+        if (isSilent(obj.priority)) {
+            options.notify = false;
+        }
+        let attachments = [];
+        try {
+            const media = await this._standardMedia(files);
+            if (media.length > 0) {
+                attachments = await this.botManager.prepareAttachments(media);
+            }
+        } catch (e) {
+            this.log.warn(`message.send: ${describeError(e)}`);
+            return fail('BAD_REQUEST', describeError(e));
+        }
+        const result = target.chatId
+            ? await this._sendToChat(target.chatId, body, attachments, options)
+            : await this._sendMessage(target.userId, body, attachments, options);
+        if (result.error) {
+            return { error: result.error };
+        }
+        return result.messageId ? { ok: true, sent: 1, id: result.messageId } : { ok: true, sent: 1 };
+    }
+
+    /**
+     * message.ask `{text, answers?, recipient?, timeoutSec?}`: with answers one button per answer, without them the
+     * next text message is the answer. Answers `{answer, index?, from, id}`, `{timeout: true}` or `{error, reason}`.
+     *
+     * @param {unknown} data - request
+     * @returns {Promise<object>} answer of the catalog
+     */
+    async _standardAsk(data) {
+        const obj = data && typeof data === 'object' && !Array.isArray(data) ? data : { text: data };
+        const text = obj.text === undefined || obj.text === null ? '' : String(obj.text).trim();
+        if (text === '') {
+            return fail('BAD_REQUEST', 'message.ask needs a text');
+        }
+        const answers = obj.answers === undefined || obj.answers === null ? [] : obj.answers;
+        if (!Array.isArray(answers) || answers.length > 30) {
+            return fail('BAD_REQUEST', 'answers must be a list of at most 30 texts');
+        }
+        let format;
+        try {
+            format = messageFormat(obj);
+        } catch (e) {
+            return fail('BAD_REQUEST', e.message);
+        }
+        if (!this.botManager) {
+            return fail('NOT_CONNECTED', 'Bot not initialized');
+        }
+        const { target, name, answer } = await this._standardTarget(obj.recipient);
+        if (answer) {
+            return answer;
+        }
+        const options = { format, timeout: Number(obj.timeoutSec) || undefined };
+        let result;
+        try {
+            result =
+                answers.length > 0
+                    ? await this.botManager.ask(target, text, answers, options)
+                    : await this.botManager.askText(target, text, options);
+        } catch (e) {
+            this.log.warn(`message.ask: ${describeError(e)}`);
+            const message = describeError(e);
+            return /answer/.test(message) ? fail('BAD_REQUEST', message) : { error: message };
+        }
+        if (!result || result.error) {
+            return { error: (result && result.error) || 'No answer' };
+        }
+        if (result.timeout) {
+            return { timeout: true };
+        }
+        const from = result.name || (target.chatId ? String(result.userId) : name);
+        const reply = { answer: result.text, from, id: result.messageId };
+        if (result.data !== undefined) {
+            reply.index = Number(result.data);
+        }
+        return reply;
+    }
+
+    /**
+     * message.edit `{id, text, recipient?}` → `{ok: true, id}`; MAX message ids are unique, recipient is not needed
+     *
+     * @param {unknown} data - request
+     * @returns {Promise<object>} answer of the catalog
+     */
+    async _standardEdit(data) {
+        const obj = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+        const id = obj.id === undefined || obj.id === null ? '' : String(obj.id).trim();
+        if (id === '' || obj.text === undefined || obj.text === null) {
+            return fail('BAD_REQUEST', 'message.edit needs id and text');
+        }
+        let format;
+        try {
+            format = messageFormat(obj);
+        } catch (e) {
+            return fail('BAD_REQUEST', e.message);
+        }
+        if (!this.botManager) {
+            return fail('NOT_CONNECTED', 'Bot not initialized');
+        }
+        try {
+            await this.botManager.editMessage(id, String(obj.text), undefined, { format });
+            return { ok: true, id };
+        } catch (e) {
+            this.log.warn(`Cannot edit message ${id}: ${describeError(e)}`);
+            return { error: describeError(e) };
+        }
+    }
+
+    /**
+     * message.delete `{id, recipient?}` → `{ok: true, id}`
+     *
+     * @param {unknown} data - request
+     * @returns {Promise<object>} answer of the catalog
+     */
+    async _standardDelete(data) {
+        const obj = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+        const id = obj.id === undefined || obj.id === null ? '' : String(obj.id).trim();
+        if (id === '') {
+            return fail('BAD_REQUEST', 'message.delete needs id');
+        }
+        if (!this.botManager) {
+            return fail('NOT_CONNECTED', 'Bot not initialized');
+        }
+        try {
+            await this.botManager.deleteMessage(id);
+            return { ok: true, id };
+        } catch (e) {
+            this.log.warn(`Cannot delete message ${id}: ${describeError(e)}`);
+            return { error: describeError(e) };
         }
     }
 

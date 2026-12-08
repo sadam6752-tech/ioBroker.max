@@ -1189,6 +1189,50 @@ describe('BotManager 0.2.0: format, message ids, edit/delete, ask, notifications
         });
     });
 
+    describe('askText', () => {
+        it('resolves with the next text message of the asked user', async () => {
+            const pending = manager.askText({ userId: '5' }, 'Which room?', { timeout: 20 });
+            await flush();
+            assert.equal(adapter.timers[0].ms, 20000);
+            bot.emit('message_created', { user: { user_id: 6, name: 'Other' }, message: { body: { text: 'no' } } });
+            await flush();
+            assert.equal(manager.pendingTextAsks.size, 1);
+            bot.emit('message_created', {
+                user: { user_id: 5, name: 'Alex' },
+                message: { body: { text: 'Kitchen', mid: 'mid.2' } },
+            });
+            const answer = await pending;
+            assert.deepEqual(answer, { text: 'Kitchen', userId: 5, chatId: 0, name: 'Alex', messageId: 'mid.1' });
+            assert.equal(adapter.timers[0].cleared, true);
+            assert.equal(manager.pendingTextAsks.size, 0);
+        });
+
+        it('takes the text of any member of the asked group chat, not of a private dialog', async () => {
+            const pending = manager.askText({ chatId: '-100' }, 'Q?');
+            await flush();
+            bot.emit('message_created', { user: { user_id: 9, name: 'Bob' }, message: { body: { text: 'private' } } });
+            await flush();
+            bot.emit('message_created', {
+                user: { user_id: 9, name: 'Bob' },
+                message: { recipient: { chat_type: 'chat', chat_id: -100 }, body: { text: 'yes' } },
+            });
+            const answer = await pending;
+            assert.equal(answer.text, 'yes');
+            assert.equal(answer.chatId, -100);
+        });
+
+        it('times out and is answered when the adapter stops', async () => {
+            const first = manager.askText({ userId: '5' }, 'Q?');
+            await flush();
+            adapter.timers[0].fn();
+            assert.deepEqual(await first, { timeout: true, messageId: 'mid.1' });
+            const second = manager.askText({ userId: '5' }, 'Q?');
+            await flush();
+            manager.stop();
+            assert.deepEqual(await second, { error: 'Adapter stopped' });
+        });
+    });
+
     describe('notifyAll', () => {
         it('sends to the allowed users, even unknown ones, without sendToAllUsers', async () => {
             adapter.config.allowedUsers = '1, 2';
