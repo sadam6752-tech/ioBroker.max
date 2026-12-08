@@ -1,5 +1,13 @@
 # Older Changelog
 
+### 0.1.12 (2026-10-13)
+- (sadam6752-tech) The bot token is stored encrypted (`encryptedNative`, checker W1074). A token stored as plain text by
+  an earlier version is moved into encrypted storage automatically on the first start (one restart); the stored plain
+  text value is used for that, so the token does not have to be entered again
+- (sadam6752-tech) Integration test with a real js-controller for the migration of the token
+
+Older changelog entries can be found in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
+
 ### 0.1.11 (2026-10-13)
 - (sadam6752-tech) Remove "ioBroker" from `common.keywords` of `io-package.json` (checker W1068); it stays in
   `package.json`

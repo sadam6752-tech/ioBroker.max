@@ -586,6 +586,8 @@ logged as `Message from <userId> in chat <chatId>: …`.
     ### **WORK IN PROGRESS**
 -->
 ### **WORK IN PROGRESS**
+
+### 0.3.0 (2026-12-08)
 - (sadam6752-tech) Shared commands of the ioBroker.assistant catalog (family `message`): `message.send`,
   `message.ask`, `message.edit`, `message.delete` and `message.getRecipients`, marked with `standard` in `help`;
   the old commands keep their answers. Unknown commands answer with `reason: 'NOT_SUPPORTED'`
@@ -619,14 +621,6 @@ logged as `Message from <userId> in chat <chatId>: …`.
 - (sadam6752-tech) A message without text (e.g. a pure voice message) no longer writes empty text into
   `communicate.request`, `message.received` and `users.<userId>.last_message`
 - (sadam6752-tech) Debug log of the attachment types of incoming messages
-
-### 0.1.12 (2026-10-13)
-- (sadam6752-tech) The bot token is stored encrypted (`encryptedNative`, checker W1074). A token stored as plain text by
-  an earlier version is moved into encrypted storage automatically on the first start (one restart); the stored plain
-  text value is used for that, so the token does not have to be entered again
-- (sadam6752-tech) Integration test with a real js-controller for the migration of the token
-
-Older changelog entries can be found in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
 
 ## License
 

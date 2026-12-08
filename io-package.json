@@ -1,7 +1,7 @@
 {
   "common": {
     "name": "max",
-    "version": "0.2.2",
+    "version": "0.3.0",
     "titleLang": {
       "en": "MAX Messenger Bot",
       "de": "MAX Messenger Bot",
@@ -29,6 +29,19 @@
       "zh-cn": "通过 MAX Messenger 机器人发送和接收消息"
     },
     "news": {
+      "0.3.0": {
+        "en": "Shared message commands of the ioBroker.assistant catalog: message.send, message.ask, message.edit, message.delete and message.getRecipients, marked with standard in help; the old commands keep their answers",
+        "de": "Gemeinsame Nachrichtenbefehle aus dem Katalog von ioBroker.assistant: message.send, message.ask, message.edit, message.delete und message.getRecipients, in help mit standard gekennzeichnet; die alten Befehle behalten ihre Antworten",
+        "ru": "Общие команды сообщений из каталога ioBroker.assistant: message.send, message.ask, message.edit, message.delete и message.getRecipients, отмечены в help через standard; старые команды отвечают как прежде",
+        "pt": "Comandos de mensagem partilhados do catálogo do ioBroker.assistant: message.send, message.ask, message.edit, message.delete e message.getRecipients, marcados com standard em help; os comandos antigos mantêm as suas respostas",
+        "nl": "Gedeelde berichtcommando's uit de catalogus van ioBroker.assistant: message.send, message.ask, message.edit, message.delete en message.getRecipients, in help gemarkeerd met standard; de oude commando's behouden hun antwoorden",
+        "fr": "Commandes de message partagées du catalogue d'ioBroker.assistant : message.send, message.ask, message.edit, message.delete et message.getRecipients, marquées avec standard dans help ; les anciennes commandes gardent leurs réponses",
+        "it": "Comandi di messaggio condivisi del catalogo di ioBroker.assistant: message.send, message.ask, message.edit, message.delete e message.getRecipients, contrassegnati con standard in help; i vecchi comandi mantengono le loro risposte",
+        "es": "Comandos de mensaje compartidos del catálogo de ioBroker.assistant: message.send, message.ask, message.edit, message.delete y message.getRecipients, marcados con standard en help; los comandos antiguos mantienen sus respuestas",
+        "pl": "Wspólne polecenia wiadomości z katalogu ioBroker.assistant: message.send, message.ask, message.edit, message.delete i message.getRecipients, oznaczone w help przez standard; stare polecenia zachowują swoje odpowiedzi",
+        "uk": "Спільні команди повідомлень із каталогу ioBroker.assistant: message.send, message.ask, message.edit, message.delete і message.getRecipients, позначені в help через standard; старі команди відповідають як раніше",
+        "zh-cn": "ioBroker.assistant 目录中的共享消息命令：message.send、message.ask、message.edit、message.delete 和 message.getRecipients，在 help 中以 standard 标记；旧命令的回答保持不变"
+      },
       "0.2.2": {
         "en": "Added the message help: a description of all messages for AI agents (e.g. pi-agent) and script authors, declared in common.supportedMessages.help",
         "de": "Neue Nachricht help: eine Beschreibung aller Nachrichten für KI-Agenten (z. B. pi-agent) und Skript-Autoren, angemeldet in common.supportedMessages.help",
@@ -106,19 +119,6 @@
         "pl": "Konserwacja dla repozytorium latest: usunięto „ioBroker” z common.keywords (kontrola W1068), zaktualizowano @iobroker/testing do 6.3.0 (W0037).",
         "uk": "Обслуговування для репозиторію latest: «ioBroker» вилучено з common.keywords (перевірка W1068), @iobroker/testing оновлено до 6.3.0 (W0037).",
         "zh-cn": "为 latest 仓库进行维护：从 common.keywords 中移除 “ioBroker”（检查 W1068），将 @iobroker/testing 更新到 6.3.0（W0037）。"
-      },
-      "0.1.10": {
-        "en": "Messages without notification: notify: false in sendTo() and JSON state values; disable_notification: true of the Telegram adapter is accepted as well. README: new Troubleshooting section with all answers of sendTo(), errors of the MAX API (e.g. 404: Chat not found), connection problems and an example call that shows the cause.",
-        "de": "Nachrichten ohne Benachrichtigung: notify: false in sendTo() und JSON-Statewerten; disable_notification: true des Telegram-Adapters wird ebenfalls akzeptiert. README: neuer Abschnitt Troubleshooting mit allen Antworten von sendTo(), Fehlern der MAX-API (z. B. 404: Chat not found), Verbindungsproblemen und einem Beispielaufruf, der die Ursache zeigt.",
-        "ru": "Сообщения без уведомления: notify: false в sendTo() и JSON-значениях состояний; параметр disable_notification: true из адаптера Telegram тоже поддерживается. README: новый раздел Troubleshooting со всеми ответами sendTo(), ошибками MAX API (например, 404: Chat not found), проблемами соединения и примером запроса, показывающего причину.",
-        "pt": "Mensagens sem notificação: notify: false em sendTo() e em valores JSON de estados; disable_notification: true do adaptador Telegram também é aceite. README: nova secção Troubleshooting com todas as respostas de sendTo(), erros da API MAX (p. ex. 404: Chat not found), problemas de ligação e um exemplo de chamada que mostra a causa.",
-        "nl": "Berichten zonder melding: notify: false in sendTo() en JSON-statewaarden; disable_notification: true van de Telegram-adapter wordt ook geaccepteerd. README: nieuwe sectie Troubleshooting met alle antwoorden van sendTo(), fouten van de MAX-API (bijv. 404: Chat not found), verbindingsproblemen en een voorbeeldaanroep die de oorzaak toont.",
-        "fr": "Messages sans notification : notify: false dans sendTo() et dans les valeurs JSON des états ; disable_notification: true de l’adaptateur Telegram est également accepté. README : nouvelle section Troubleshooting avec toutes les réponses de sendTo(), les erreurs de l’API MAX (p. ex. 404: Chat not found), les problèmes de connexion et un exemple d’appel qui montre la cause.",
-        "it": "Messaggi senza notifica: notify: false in sendTo() e nei valori JSON degli stati; viene accettato anche disable_notification: true dell’adattatore Telegram. README: nuova sezione Troubleshooting con tutte le risposte di sendTo(), gli errori dell’API MAX (ad es. 404: Chat not found), i problemi di connessione e un esempio di chiamata che mostra la causa.",
-        "es": "Mensajes sin notificación: notify: false en sendTo() y en valores JSON de estados; también se acepta disable_notification: true del adaptador de Telegram. README: nueva sección Troubleshooting con todas las respuestas de sendTo(), errores de la API de MAX (p. ej. 404: Chat not found), problemas de conexión y un ejemplo de llamada que muestra la causa.",
-        "pl": "Wiadomości bez powiadomienia: notify: false w sendTo() i w wartościach JSON stanów; akceptowany jest też disable_notification: true z adaptera Telegram. README: nowa sekcja Troubleshooting ze wszystkimi odpowiedziami sendTo(), błędami API MAX (np. 404: Chat not found), problemami z połączeniem i przykładowym wywołaniem pokazującym przyczynę.",
-        "uk": "Повідомлення без сповіщення: notify: false у sendTo() та JSON-значеннях станів; параметр disable_notification: true з адаптера Telegram теж підтримується. README: новий розділ Troubleshooting з усіма відповідями sendTo(), помилками MAX API (наприклад, 404: Chat not found), проблемами з’єднання та прикладом запиту, що показує причину.",
-        "zh-cn": "无通知消息：在 sendTo() 和 JSON 状态值中使用 notify: false；同样支持 Telegram 适配器的 disable_notification: true。README：新增 Troubleshooting 章节，列出 sendTo() 的所有返回、MAX API 错误（例如 404: Chat not found）、连接问题以及用于查明原因的示例调用。"
       }
     },
     "authors": [
