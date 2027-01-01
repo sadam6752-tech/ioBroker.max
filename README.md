@@ -622,6 +622,8 @@ logged as `Message from <userId> in chat <chatId>: …`.
   `communicate.request`, `message.received` and `users.<userId>.last_message`
 - (sadam6752-tech) Debug log of the attachment types of incoming messages
 
+Older changelog entries can be found in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
+
 ## License
 
 MIT License
